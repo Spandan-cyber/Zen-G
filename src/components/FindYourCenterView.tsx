@@ -1,0 +1,914 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { UserPreferences, VoiceMessage } from '../types';
+import { useSpatialTilt } from '../hooks/useSpatialTilt';
+import { 
+  Play, 
+  Pause, 
+  RotateCcw, 
+  Mic, 
+  MicOff, 
+  Send, 
+  Sparkles, 
+  Volume2, 
+  VolumeX, 
+  Wind, 
+  Heart, 
+  CheckCircle,
+  Loader2,
+  Clock,
+  MessageSquare
+} from 'lucide-react';
+
+interface FindYourCenterViewProps {
+  userPrefs: UserPreferences;
+  onUpdateMood: (mood: string) => void;
+  onIncrementStreak: () => void;
+}
+
+export const FindYourCenterView: React.FC<FindYourCenterViewProps> = ({
+  userPrefs,
+  onUpdateMood,
+  onIncrementStreak,
+}) => {
+  const leftSpatial = useSpatialTilt({ maxRotation: 5, perspective: 1200 });
+  const rightSpatial = useSpatialTilt({ maxRotation: 5, perspective: 1200 });
+  // Breathing state
+  const [technique, setTechnique] = useState<'box' | '478' | 'calm'>('box');
+  const [isBreathing, setIsBreathing] = useState<boolean>(false);
+  const [phase, setPhase] = useState<'Inhale' | 'Hold' | 'Exhale' | 'Rest'>('Inhale');
+  const [timerSeconds, setTimerSeconds] = useState<number>(180); // 3 mins default
+  const [activeSessionTime, setActiveSessionTime] = useState<number>(0);
+  const [sessionCompleted, setSessionCompleted] = useState<boolean>(false);
+  const [aiAffirmation, setAiAffirmation] = useState<string>('');
+
+  // Voice AI Companion state
+  const [voiceMessages, setVoiceMessages] = useState<VoiceMessage[]>([
+    {
+      id: 'welcome-msg',
+      sender: 'ai',
+      text: `Hello. I am Serenity, your companion. Notice how your body rests right now. What is on your mind today?`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    },
+  ]);
+  const [userInputText, setUserInputText] = useState<string>('');
+  const [isAiThinking, setIsAiThinking] = useState<boolean>(false);
+  const [isListening, setIsListening] = useState<boolean>(false);
+  const [isTtsSpeaking, setIsTtsSpeaking] = useState<boolean>(false);
+  const [voiceTone, setVoiceTone] = useState<'Gentle & Reassuring' | 'Deep Grounding' | 'Uplifting' | 'Breath Guide'>('Gentle & Reassuring');
+  const [voiceName, setVoiceName] = useState<'Zephyr' | 'Kore' | 'Puck' | 'Fenrir' | 'Charon'>('Zephyr');
+  const [useGeminiTts, setUseGeminiTts] = useState<boolean>(true);
+  const [autoListen, setAutoListen] = useState<boolean>(false);
+  const [isRecordingAudio, setIsRecordingAudio] = useState<boolean>(false);
+  const [audioLevel, setAudioLevel] = useState<number>(0);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
+  // Audio Context & Recorder refs
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const activeAudioSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const recognitionRef = useRef<any>(null);
+
+  // Audio Synth for Breathing Chime
+  const playChime = (freq = 440) => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.8);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start();
+      osc.stop(ctx.currentTime + 1.8);
+    } catch (e) {
+      // Ignore audio policy blocks
+    }
+  };
+
+  // Breathing Phase Loop Configuration
+  const timingConfigs = {
+    box: { inhale: 4, hold1: 4, exhale: 4, hold2: 4, name: 'Box Breathing (4-4-4-4)' },
+    '478': { inhale: 4, hold1: 7, exhale: 8, hold2: 0, name: '4-7-8 Deep Relaxation' },
+    calm: { inhale: 5, hold1: 2, exhale: 6, hold2: 0, name: 'Coherent Calming (5-2-6)' },
+  };
+
+  useEffect(() => {
+    let interval: any = null;
+    if (isBreathing && timerSeconds > 0) {
+      interval = setInterval(() => {
+        setActiveSessionTime((prev) => prev + 1);
+        setTimerSeconds((prev) => {
+          if (prev <= 1) {
+            setIsBreathing(false);
+            setSessionCompleted(true);
+            onIncrementStreak();
+            fetchBreathingAffirmation();
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [isBreathing, timerSeconds]);
+
+  // Handle phase switching cycle during breathing
+  useEffect(() => {
+    if (!isBreathing) return;
+    const cfg = timingConfigs[technique];
+    let currentPhase: 'Inhale' | 'Hold' | 'Exhale' | 'Rest' = 'Inhale';
+    let elapsed = activeSessionTime;
+
+    const totalCycle = cfg.inhale + cfg.hold1 + cfg.exhale + cfg.hold2;
+    const cycleTime = elapsed % totalCycle;
+
+    if (cycleTime < cfg.inhale) {
+      currentPhase = 'Inhale';
+    } else if (cycleTime < cfg.inhale + cfg.hold1) {
+      currentPhase = 'Hold';
+    } else if (cycleTime < cfg.inhale + cfg.hold1 + cfg.exhale) {
+      currentPhase = 'Exhale';
+    } else {
+      currentPhase = 'Rest';
+    }
+
+    if (currentPhase !== phase) {
+      setPhase(currentPhase);
+      if (currentPhase === 'Inhale') playChime(523.25); // C5
+      if (currentPhase === 'Exhale') playChime(392.00); // G4
+    }
+  }, [activeSessionTime, isBreathing, technique, phase]);
+
+  const fetchBreathingAffirmation = async () => {
+    try {
+      const res = await fetch('/api/gemini/breathing-coaching', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mood: userPrefs.currentMood,
+          duration: `${Math.round((180 - timerSeconds) / 60)} minutes`,
+        }),
+      });
+      const data = await res.json();
+      if (data.affirmation) setAiAffirmation(data.affirmation);
+    } catch (err) {
+      setAiAffirmation('Your mind is calm, clear, and grounded in this present moment.');
+    }
+  };
+
+  // Scroll chat to bottom
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [voiceMessages, isAiThinking]);
+
+  // Voice AI companion interaction
+  const handleSendMessage = async (textToSend?: string) => {
+    const msgText = textToSend || userInputText.trim();
+    if (!msgText) return;
+
+    const userMsg: VoiceMessage = {
+      id: Date.now().toString(),
+      sender: 'user',
+      text: msgText,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+
+    setVoiceMessages((prev) => [...prev, userMsg]);
+    if (!textToSend) setUserInputText('');
+    setIsAiThinking(true);
+
+    try {
+      const res = await fetch('/api/gemini/voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: msgText,
+          history: voiceMessages.map((m) => ({ role: m.sender, content: m.text })),
+          userGoals: userPrefs.goals,
+          mood: userPrefs.currentMood,
+          tone: voiceTone,
+        }),
+      });
+      const data = await res.json();
+      const aiReply = data.text || 'I am here with you. Take a soft breath.';
+
+      const aiMsg: VoiceMessage = {
+        id: (Date.now() + 1).toString(),
+        sender: 'ai',
+        text: aiReply,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+
+      setVoiceMessages((prev) => [...prev, aiMsg]);
+      speakText(aiReply);
+    } catch (err) {
+      const fallbackMsg: VoiceMessage = {
+        id: (Date.now() + 1).toString(),
+        sender: 'ai',
+        text: 'I hear you. Let us take a slow breath together and rest your thoughts.',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setVoiceMessages((prev) => [...prev, fallbackMsg]);
+    } finally {
+      setIsAiThinking(false);
+    }
+  };
+
+  // Play PCM audio from Gemini TTS
+  const playGeminiTtsAudio = async (base64Pcm: string) => {
+    try {
+      setIsTtsSpeaking(true);
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+
+      const binaryStr = atob(base64Pcm);
+      const len = binaryStr.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+
+      const sampleRate = 24000;
+      const numSamples = Math.floor(len / 2);
+      const float32Samples = new Float32Array(numSamples);
+      const dataView = new DataView(bytes.buffer);
+
+      for (let i = 0; i < numSamples; i++) {
+        const int16 = dataView.getInt16(i * 2, true);
+        float32Samples[i] = int16 / 32768.0;
+      }
+
+      const ctx = new AudioCtx({ sampleRate });
+      const buffer = ctx.createBuffer(1, numSamples, sampleRate);
+      buffer.getChannelData(0).set(float32Samples);
+
+      if (activeAudioSourceRef.current) {
+        try { activeAudioSourceRef.current.stop(); } catch (e) {}
+      }
+
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      activeAudioSourceRef.current = source;
+
+      source.onended = () => {
+        setIsTtsSpeaking(false);
+        if (autoListen) {
+          setTimeout(() => {
+            toggleSpeechRecognition();
+          }, 800);
+        }
+      };
+
+      source.start();
+    } catch (err) {
+      setIsTtsSpeaking(false);
+    }
+  };
+
+  // Text-to-speech helper with Gemini TTS support
+  const speakText = async (text: string) => {
+    if (useGeminiTts) {
+      try {
+        setIsTtsSpeaking(true);
+        const res = await fetch('/api/gemini/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, voiceName }),
+        });
+        const data = await res.json();
+        if (data.audioData) {
+          await playGeminiTtsAudio(data.audioData);
+          return;
+        }
+      } catch (e) {
+        // Fallback to browser SpeechSynthesis
+      }
+    }
+
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 0.9;
+    utterance.pitch = 1.0;
+    utterance.onstart = () => setIsTtsSpeaking(true);
+    utterance.onend = () => {
+      setIsTtsSpeaking(false);
+      if (autoListen) {
+        setTimeout(() => {
+          toggleSpeechRecognition();
+        }, 800);
+      }
+    };
+    utterance.onerror = () => setIsTtsSpeaking(false);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  // Web Speech API Voice Recognition
+  const toggleSpeechRecognition = () => {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      startAudioRecording();
+      return;
+    }
+
+    if (isListening) {
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+      }
+      setIsListening(false);
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognitionRef.current = recognition;
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+
+    recognition.onstart = () => setIsListening(true);
+    recognition.onend = () => setIsListening(false);
+    recognition.onerror = () => setIsListening(false);
+    recognition.onresult = (event: any) => {
+      let interim = '';
+      let final = '';
+      for (let i = event.resultIndex; i < event.results.length; ++i) {
+        if (event.results[i].isFinal) {
+          final += event.results[i][0].transcript;
+        } else {
+          interim += event.results[i][0].transcript;
+        }
+      }
+      if (interim) {
+        setUserInputText(interim);
+      }
+      if (final) {
+        setUserInputText(final);
+        handleSendMessage(final);
+      }
+    };
+
+    recognition.start();
+  };
+
+  // Direct Audio Recording via MediaRecorder + Gemini Multimodal
+  const startAudioRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioChunksRef.current = [];
+      const mediaRecorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = mediaRecorder;
+
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        audioCtxRef.current = ctx;
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 64;
+        source.connect(analyser);
+
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        const updateVolume = () => {
+          if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== 'recording') return;
+          analyser.getByteFrequencyData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+          setAudioLevel(Math.min(100, Math.round((sum / dataArray.length) * 1.5)));
+          requestAnimationFrame(updateVolume);
+        };
+        updateVolume();
+      }
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      mediaRecorder.onstop = async () => {
+        setIsRecordingAudio(false);
+        setAudioLevel(0);
+        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        
+        const reader = new FileReader();
+        reader.readAsDataURL(audioBlob);
+        reader.onloadend = async () => {
+          const base64Data = (reader.result as string).split(',')[1];
+          if (base64Data) {
+            sendRecordedAudioToGemini(base64Data, 'audio/webm');
+          }
+        };
+
+        stream.getTracks().forEach((track) => track.stop());
+      };
+
+      mediaRecorder.start();
+      setIsRecordingAudio(true);
+    } catch (err) {
+      alert('Microphone access is required for voice recording.');
+    }
+  };
+
+  const stopAudioRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      mediaRecorderRef.current.stop();
+    }
+  };
+
+  const sendRecordedAudioToGemini = async (base64Audio: string, mimeType: string) => {
+    setIsAiThinking(true);
+    try {
+      const res = await fetch('/api/gemini/voice-audio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          base64Audio,
+          mimeType,
+          userGoals: userPrefs.goals,
+          mood: userPrefs.currentMood,
+          tone: voiceTone,
+        }),
+      });
+      const data = await res.json();
+      const transcript = data.userTranscript || 'Voice audio recorded';
+      const aiReply = data.aiReply || "I am here with you. Take a soft breath.";
+
+      const userMsg: VoiceMessage = {
+        id: Date.now().toString(),
+        sender: 'user',
+        text: `🎤 "${transcript}"`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+
+      const aiMsg: VoiceMessage = {
+        id: (Date.now() + 1).toString(),
+        sender: 'ai',
+        text: aiReply,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+
+      setVoiceMessages((prev) => [...prev, userMsg, aiMsg]);
+      speakText(aiReply);
+    } catch (e) {
+      const fallbackMsg: VoiceMessage = {
+        id: (Date.now() + 1).toString(),
+        sender: 'ai',
+        text: 'I felt your presence. Let us take a gentle breath together.',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setVoiceMessages((prev) => [...prev, fallbackMsg]);
+    } finally {
+      setIsAiThinking(false);
+    }
+  };
+
+  const formatTime = (totalSec: number) => {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  };
+
+  return (
+    <div className="space-y-8 animate-fadeIn">
+      
+      {/* Top Welcome Banner */}
+      <div className="skeuo-card p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden">
+        {/* Liquid ambient blur element in background */}
+        <div className="absolute -right-10 -bottom-10 w-48 h-48 bg-[#cee9d5]/40 rounded-full blur-2xl pointer-events-none" />
+        
+        <div>
+          <div className="flex items-center space-x-2 text-[#3d5e49] font-bold text-xs tracking-wider uppercase mb-1">
+            <Sparkles className="w-4 h-4 text-[#3d5e49]" />
+            <span>Present Moment Guidance</span>
+          </div>
+          <h1 className="font-serif-display font-bold text-2xl sm:text-3xl text-[#1e2a22]">
+            Find Your Center
+          </h1>
+          <p className="text-xs sm:text-sm text-[#526b5c] max-w-xl mt-1 leading-relaxed font-medium">
+            Regulate your nervous system with guided rhythmic breathing or converse with your empathetic voice companion.
+          </p>
+        </div>
+
+        {/* Quick Mood Selector Pill */}
+        <div className="skeuo-inset p-4 rounded-2xl shadow-inner border border-white/60">
+          <p className="text-[11px] font-bold text-[#5e6b62] uppercase tracking-wider mb-2">
+            Current Self-Reported Mood
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {['Anxious', 'Calm', 'Overwhelmed', 'Seeking Focus', 'Restful'].map((m) => (
+              <button
+                key={m}
+                onClick={() => onUpdateMood(m)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  userPrefs.currentMood === m
+                    ? 'skeuo-btn text-white'
+                    : 'skeuo-btn-secondary text-[#334237]'
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Dual Grid: Breathing Circle & Voice AI Companion */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        
+        {/* Left Col: Breathing Visualizer */}
+        <div 
+          ref={leftSpatial.cardRef}
+          style={leftSpatial.style}
+          {...leftSpatial.bind}
+          className="lg:col-span-6 spatial-panel p-6 sm:p-8 flex flex-col justify-between relative overflow-hidden"
+        >
+          
+          <div className="flex items-center justify-between mb-6">
+            <div>
+              <h2 className="font-serif-display font-bold text-xl text-[#1e2a22] flex items-center gap-2">
+                <Wind className="w-5 h-5 text-[#3d5e49]" />
+                Rhythmic Pacing
+              </h2>
+              <p className="text-xs text-[#526b5c] font-medium">{timingConfigs[technique].name}</p>
+            </div>
+
+            {/* Technique Tabs */}
+            <div className="flex skeuo-inset p-1.5 rounded-xl">
+              {(['box', '478', 'calm'] as const).map((tech) => (
+                <button
+                  key={tech}
+                  onClick={() => {
+                    setTechnique(tech);
+                    setIsBreathing(false);
+                  }}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
+                    technique === tech
+                      ? 'skeuo-btn text-white'
+                      : 'text-[#5e6b62] hover:text-[#1e2a22]'
+                  }`}
+                >
+                  {tech}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Interactive Liquid Breathing Visualizer Orb */}
+          <div className="my-8 flex flex-col items-center justify-center min-h-[300px] relative">
+            
+            {/* Outer Pulsing Liquid Aura Orb */}
+            <div
+              className={`w-64 h-64 flex items-center justify-center transition-all duration-[4000ms] relative ${
+                isBreathing
+                  ? phase === 'Inhale'
+                    ? 'scale-125 liquid-orb border-4 border-white/80 shadow-[0_20px_50px_rgba(61,94,73,0.4)]'
+                    : phase === 'Hold'
+                    ? 'scale-125 liquid-orb border-4 border-white/80'
+                    : 'scale-90 liquid-orb opacity-80'
+                  : 'liquid-orb'
+              }`}
+            >
+              {/* Inner Glossy Glass Capsule */}
+              <div
+                className={`w-44 h-44 rounded-full flex flex-col items-center justify-center text-center p-4 transition-all duration-1000 liquid-glass shadow-xl border border-white/90 ${
+                  isBreathing ? 'scale-105' : ''
+                }`}
+              >
+                <span className="font-serif-display font-bold text-2xl text-[#1e2a22] drop-shadow-xs">
+                  {isBreathing ? phase : 'Ready'}
+                </span>
+                <span className="text-xs text-[#3d5e49] font-bold mt-1">
+                  {isBreathing
+                    ? phase === 'Inhale'
+                      ? 'Slowly fill your lungs'
+                      : phase === 'Hold'
+                      ? 'Pause and soften'
+                      : 'Gently release air'
+                    : 'Tap start to begin'}
+                </span>
+              </div>
+            </div>
+
+            {/* Time Remaining Badge */}
+            <div className="mt-8 flex items-center space-x-2 px-4 py-2 rounded-full skeuo-btn-secondary text-xs font-bold text-[#2b3a30]">
+              <Clock className="w-3.5 h-3.5 text-[#3d5e49]" />
+              <span>Session: {formatTime(timerSeconds)}</span>
+            </div>
+          </div>
+
+          {/* Controls Bar */}
+          <div className="pt-4 border-t border-white/60 flex items-center justify-between">
+            <button
+              onClick={() => {
+                setTimerSeconds(180);
+                setIsBreathing(false);
+                setSessionCompleted(false);
+              }}
+              className="p-3.5 rounded-2xl skeuo-btn-secondary text-[#334237]"
+              title="Reset timer"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+
+            <button
+              onClick={() => setIsBreathing(!isBreathing)}
+              className={`flex-1 mx-4 flex items-center justify-center space-x-2 py-3.5 rounded-2xl font-bold text-sm transition-all skeuo-btn text-white ${
+                isBreathing ? 'bg-gradient-to-r from-[#64597c] to-[#4c4263]' : ''
+              }`}
+            >
+              {isBreathing ? (
+                <>
+                  <Pause className="w-4 h-4" />
+                  <span>Pause Breathing</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4 fill-white" />
+                  <span>Start Guided Rhythm</span>
+                </>
+              )}
+            </button>
+
+            <button
+              onClick={() => playChime(440)}
+              className="p-3.5 rounded-2xl skeuo-btn-secondary text-[#334237]"
+              title="Test gentle chime"
+            >
+              <Volume2 className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Session Affirmation Notification */}
+          {sessionCompleted && (
+            <div className="mt-4 p-4 rounded-2xl liquid-glass border border-[#3d5e49]/30 animate-fadeIn shadow-md">
+              <div className="flex items-start space-x-3">
+                <CheckCircle className="w-5 h-5 text-[#3d5e49] shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-bold text-[#1e2a22]">Session Complete • 1 Day Added to Streak!</p>
+                  <p className="text-xs text-[#2c4735] mt-0.5 italic font-serif-display font-medium">
+                    "{aiAffirmation || 'Your heart rate and breath have found natural equilibrium.'}"
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+        </div>
+
+        {/* Right Col: Empathetic AI Voice & Text Companion */}
+        <div 
+          ref={rightSpatial.cardRef}
+          style={rightSpatial.style}
+          {...rightSpatial.bind}
+          className="lg:col-span-6 spatial-panel p-6 sm:p-8 flex flex-col justify-between min-h-[520px]"
+        >
+          
+          {/* Header & Controls */}
+          <div className="space-y-3 pb-4 border-b border-white/60">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-3">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#64597c] to-[#4c4263] text-white flex items-center justify-center font-serif-display font-bold shadow-[3px_3px_8px_rgba(100,89,124,0.4)] border border-white/50">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-serif-display font-bold text-lg text-[#1e2a22]">
+                    Serenity Voice Companion
+                  </h3>
+                  <p className="text-xs text-[#526b5c] font-semibold">Gemini 3.6 Multimodal AI Voice</p>
+                </div>
+              </div>
+
+              {/* Status Indicator Badges */}
+              <div className="flex items-center gap-1.5">
+                {isTtsSpeaking && (
+                  <span className="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-[#cee9d5] text-[#2c4735] text-xs font-bold animate-pulse border border-white/80 shadow-xs">
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>Speaking...</span>
+                  </span>
+                )}
+                {(isListening || isRecordingAudio) && (
+                  <span className="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-rose-500 text-white text-xs font-bold animate-pulse border border-white/80 shadow-xs">
+                    <Mic className="w-3.5 h-3.5" />
+                    <span>Listening...</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Voice Settings & Tone Selector Pill Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs">
+              
+              {/* Voice Choice */}
+              <div className="flex items-center space-x-1.5 skeuo-inset px-2.5 py-1 rounded-xl">
+                <span className="text-[10px] font-bold text-[#5e6b62] uppercase tracking-wider">Voice:</span>
+                <select
+                  value={voiceName}
+                  onChange={(e) => setVoiceName(e.target.value as any)}
+                  className="bg-transparent font-bold text-[#1e2a22] focus:outline-none cursor-pointer"
+                >
+                  <option value="Zephyr">Zephyr (Calm Female)</option>
+                  <option value="Kore">Kore (Warm Female)</option>
+                  <option value="Puck">Puck (Gentle Male)</option>
+                  <option value="Fenrir">Fenrir (Deep Male)</option>
+                  <option value="Charon">Charon (Grounding Deep)</option>
+                </select>
+              </div>
+
+              {/* Voice Tone */}
+              <div className="flex items-center space-x-1.5 skeuo-inset px-2.5 py-1 rounded-xl">
+                <span className="text-[10px] font-bold text-[#5e6b62] uppercase tracking-wider">Tone:</span>
+                <select
+                  value={voiceTone}
+                  onChange={(e) => setVoiceTone(e.target.value as any)}
+                  className="bg-transparent font-bold text-[#1e2a22] focus:outline-none cursor-pointer"
+                >
+                  <option value="Gentle & Reassuring">Gentle & Soft</option>
+                  <option value="Deep Grounding">Deep Grounding</option>
+                  <option value="Uplifting">Uplifting</option>
+                  <option value="Breath Guide">Breath Guide</option>
+                </select>
+              </div>
+
+              {/* Hands-Free Mode Toggle */}
+              <button
+                type="button"
+                onClick={() => setAutoListen(!autoListen)}
+                className={`px-2.5 py-1 rounded-xl font-bold transition-all text-[11px] flex items-center space-x-1 ${
+                  autoListen ? 'skeuo-btn text-white' : 'skeuo-btn-secondary text-[#5e6b62]'
+                }`}
+                title="Automatically resumes listening after Serenity speaks"
+              >
+                <span>Hands-Free</span>
+                <span className={`w-2 h-2 rounded-full ${autoListen ? 'bg-emerald-300' : 'bg-gray-400'}`} />
+              </button>
+            </div>
+          </div>
+
+          {/* Sound Wave Equalizer / Audio Visualizer Bar */}
+          {(isListening || isRecordingAudio || isTtsSpeaking) && (
+            <div className="my-2 p-3 rounded-2xl liquid-glass flex items-center justify-between border border-[#3d5e49]/30 animate-fadeIn">
+              <div className="flex items-center space-x-3">
+                <div className="flex items-center space-x-1 h-6">
+                  {[40, 70, 30, 90, 50, 80, 40, 100, 60, 30].map((h, i) => (
+                    <div
+                      key={i}
+                      className="w-1 bg-gradient-to-t from-[#3d5e49] to-[#80b18f] rounded-full animate-pulse"
+                      style={{
+                        height: `${Math.max(15, (h * (isRecordingAudio ? audioLevel : 80)) / 100)}%`,
+                        animationDelay: `${i * 100}ms`,
+                      }}
+                    />
+                  ))}
+                </div>
+                <span className="text-xs font-bold text-[#1e2a22]">
+                  {isTtsSpeaking
+                    ? 'Serenity is synthesizing voice reply...'
+                    : isRecordingAudio
+                    ? `Recording voice input (${audioLevel}% level)`
+                    : 'Listening to your voice...'}
+                </span>
+              </div>
+              <button
+                onClick={() => {
+                  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+                  if (activeAudioSourceRef.current) {
+                    try { activeAudioSourceRef.current.stop(); } catch (e) {}
+                  }
+                  setIsTtsSpeaking(false);
+                  setIsListening(false);
+                  stopAudioRecording();
+                }}
+                className="text-[11px] font-bold text-rose-700 hover:underline"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {/* Chat / Voice Stream History */}
+          <div className="flex-1 my-3 space-y-3 overflow-y-auto max-h-[290px] pr-2 no-scrollbar">
+            {voiceMessages.map((msg) => {
+              const isAi = msg.sender === 'ai';
+              return (
+                <div
+                  key={msg.id}
+                  className={`flex flex-col ${isAi ? 'items-start' : 'items-end'}`}
+                >
+                  <div
+                    className={`max-w-[85%] p-4 rounded-2xl text-xs sm:text-sm leading-relaxed ${
+                      isAi
+                        ? 'liquid-glass text-[#1e2a22] font-serif-display font-medium shadow-sm'
+                        : 'skeuo-btn text-white font-sans'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[10px] uppercase font-bold opacity-75">
+                        {isAi ? 'Serenity Voice AI' : 'You'}
+                      </span>
+                      {isAi && (
+                        <button
+                          onClick={() => speakText(msg.text)}
+                          className="hover:scale-110 transition-transform text-[#3d5e49]"
+                          title="Replay spoken voice"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {msg.text}
+                  </div>
+                  <span className="text-[10px] text-[#5e6b62] font-medium mt-1 px-1">{msg.timestamp}</span>
+                </div>
+              );
+            })}
+
+            {isAiThinking && (
+              <div className="flex items-center space-x-2 text-xs text-[#3d5e49] liquid-glass p-3.5 rounded-2xl w-fit font-bold">
+                <Loader2 className="w-4 h-4 animate-spin text-[#3d5e49]" />
+                <span>Serenity is processing your voice...</span>
+              </div>
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
+          {/* Quick Prompts Chips */}
+          <div className="py-1.5 flex overflow-x-auto gap-2 no-scrollbar">
+            {[
+              'I feel overwhelmed by tasks',
+              'Can you guide me to ground myself?',
+              'Help me wind down for sleep',
+              'Tell me an uplifting reflection',
+            ].map((p) => (
+              <button
+                key={p}
+                onClick={() => handleSendMessage(p)}
+                className="px-3 py-1 rounded-xl skeuo-btn-secondary text-[11px] font-bold whitespace-nowrap transition-all shrink-0"
+              >
+                "{p}"
+              </button>
+            ))}
+          </div>
+
+          {/* Input Bar with Speech Recognition & Direct Mic Recorder */}
+          <div className="pt-3 border-t border-white/60 flex items-center space-x-2">
+            
+            {/* Live Speech Recognition Toggle */}
+            <button
+              type="button"
+              onClick={toggleSpeechRecognition}
+              className={`p-3 rounded-2xl border transition-all ${
+                isListening
+                  ? 'bg-rose-600 text-white border-rose-700 animate-bounce shadow-md'
+                  : 'skeuo-btn-secondary text-[#334237]'
+              }`}
+              title={isListening ? 'Listening... click to stop' : 'Speech-to-Text Live Microphone'}
+            >
+              {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+
+            {/* Direct Audio Recorder for Gemini Multimodal */}
+            <button
+              type="button"
+              onClick={isRecordingAudio ? stopAudioRecording : startAudioRecording}
+              className={`p-3 rounded-2xl border transition-all ${
+                isRecordingAudio
+                  ? 'bg-amber-600 text-white border-amber-700 animate-pulse shadow-md'
+                  : 'skeuo-btn-secondary text-[#334237]'
+              }`}
+              title={isRecordingAudio ? 'Stop audio recording' : 'Record Direct Audio Chunk to Gemini'}
+            >
+              <Volume2 className="w-4 h-4" />
+            </button>
+
+            <input
+              type="text"
+              value={userInputText}
+              onChange={(e) => setUserInputText(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
+              placeholder="Speak via mic or type what is on your heart..."
+              className="flex-1 skeuo-inset rounded-2xl px-4 py-3 text-xs sm:text-sm text-[#1e2a22] font-medium placeholder-[#78887e] focus:outline-none focus:ring-2 focus:ring-[#3d5e49]"
+            />
+
+            <button
+              onClick={() => handleSendMessage()}
+              disabled={!userInputText.trim() || isAiThinking}
+              className="p-3 rounded-2xl skeuo-btn text-white disabled:opacity-40 transition-all"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+};

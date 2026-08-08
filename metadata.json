@@ -1,0 +1,10 @@
+{
+  "name": "Zen-G",
+  "description": "Mindful Equilibrium - Sanctuary for thought release, interactive zen games, ambient soundscapes, breathing exercises, and an NLP voice AI companion.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
