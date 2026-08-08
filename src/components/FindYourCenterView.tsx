@@ -175,6 +175,22 @@ export const FindYourCenterView: React.FC<FindYourCenterViewProps> = ({
     const raw = (text || '').toLowerCase().trim();
     const historyCount = (history || []).length;
 
+    // Detect non-mental-health topics (math, coding, general trivia, sports, weather, etc.)
+    const isMath = /\b(\d+\s*[\+\-\*\/\^=x]\s*\d+|derivative|integral|algebra|trigonometry|matrix|calculate\s+\d+)\b/.test(raw);
+    const techTerms = ['write code', 'python code', 'javascript', 'typescript', 'java code', 'c++', 'html tag', 'css flexbox', 'react hook', 'sql query', 'quicksort', 'binary search', 'api endpoint', 'docker', 'kubernetes', 'debug this', 'write a function', 'write a program'];
+    const isTech = techTerms.some(term => raw.includes(term));
+    const triviaTerms = ['capital of', 'president of', 'prime minister', 'who won', 'cricket score', 'football score', 'recipe for', 'how to cook', 'weather in', 'stock price', 'bitcoin', 'crypto', 'speed of light', 'population of', 'translate this'];
+    const isTrivia = triviaTerms.some(term => raw.includes(term));
+
+    if (isMath || isTech || isTrivia) {
+      const boundaryResponses = [
+        `I am Serenity, your companion dedicated exclusively to your mental, emotional, and inner well-being. While I don't answer general facts, technical tasks, or trivia, I am always here to listen whenever you'd like to share what you're feeling. How is your mind and heart doing today?`,
+        `My purpose here in Zen-G is solely to support your emotional health, mindfulness, and peace of mind. I don't handle general questions or technical requests, but I would love to support you with any thoughts or feelings you are carrying right now.`,
+        `As your mindfulness companion, I focus entirely on your inner emotional sanctuary. For technical or general topics, other tools can help, but if there is any stress, worry, or emotion you would like to unburden, I am here with you.`
+      ];
+      return boundaryResponses[historyCount % boundaryResponses.length];
+    }
+
     // Detect specific intents and emotions
     const isQuestion = raw.includes('?') || raw.startsWith('how') || raw.startsWith('why') || raw.startsWith('what') || raw.startsWith('can you') || raw.startsWith('tell me');
     const isWork = raw.includes('work') || raw.includes('job') || raw.includes('boss') || raw.includes('deadline') || raw.includes('study') || raw.includes('exam') || raw.includes('career') || raw.includes('project');

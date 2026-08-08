@@ -16,6 +16,44 @@ function getGeminiClient(): GoogleGenAI | null {
 }
 
 /**
+ * Checks if the user's inquiry is unrelated to mental/emotional well-being.
+ */
+function isNonMentalHealthTopic(rawText: string): boolean {
+  const t = rawText.toLowerCase().trim();
+  if (!t) return false;
+
+  // Math equations or calculation requests (unless combined with emotional expressions)
+  if (/\b(\d+\s*[\+\-\*\/\^=x]\s*\d+|derivative|integral|algebra|trigonometry|matrix|calculate\s+\d+)\b/.test(t)) {
+    return true;
+  }
+
+  // Technical, programming, and IT tasks
+  const techTerms = [
+    'write code', 'python code', 'javascript code', 'typescript', 'java code', 'c++', 'c#',
+    'html tag', 'css flexbox', 'react hook', 'sql query', 'database schema', 'quicksort',
+    'binary search', 'api endpoint', 'docker container', 'kubernetes', 'debug this code',
+    'syntax error', 'git push', 'write a function', 'write a program', 'write a script'
+  ];
+  if (techTerms.some(term => t.includes(term))) {
+    return true;
+  }
+
+  // General trivia, politics, sports stats, weather, recipes, finance/crypto
+  const triviaTerms = [
+    'capital of', 'president of', 'prime minister', 'who won the match', 'who won the game',
+    'football score', 'cricket score', 'nba championship', 'recipe for', 'how to cook',
+    'how to bake', 'weather in', 'weather forecast', 'stock price', 'bitcoin price',
+    'cryptocurrency', 'how many miles to', 'speed of light', 'population of',
+    'translate this to', 'write an essay about', 'who invented', 'formula of'
+  ];
+  if (triviaTerms.some(term => t.includes(term))) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Intelligent, context-aware empathetic conversational engine.
  * Generates dynamic, highly varied, thoughtful answers tailored specifically
  * to what the user said, their mood, chosen tone, and history.
@@ -29,6 +67,16 @@ function generateDynamicVoiceResponse(
 ): string {
   const text = (userText || '').toLowerCase().trim();
   const historyLength = Array.isArray(history) ? history.length : 0;
+
+  // 1. Strict Domain Restriction Check
+  if (isNonMentalHealthTopic(text)) {
+    const boundaryResponses = [
+      `I am Serenity, your companion dedicated exclusively to your mental, emotional, and inner well-being. While I don't answer general facts, technical tasks, or trivia, I am always here to listen whenever you'd like to share what you're feeling. How is your mind and heart doing today?`,
+      `My purpose here in Zen-G is solely to support your emotional health, mindfulness, and peace of mind. I don't handle general questions or technical requests, but I would love to support you with any thoughts or feelings you are carrying right now.`,
+      `As your mindfulness companion, I focus entirely on your inner emotional sanctuary. For technical or general topics, other tools can help, but if there is any stress, worry, or emotion you would like to unburden, I am here with you.`
+    ];
+    return boundaryResponses[historyLength % boundaryResponses.length];
+  }
   
   // Detect intent and topics
   const isQuestion = text.includes('?') || text.startsWith('how') || text.startsWith('why') || text.startsWith('what') || text.startsWith('can you') || text.startsWith('tell me');
@@ -143,7 +191,7 @@ function generateDynamicVoiceResponse(
   if (isBreathGuide) {
     const breathPool = [
       `Let your breath move like ocean tides—effortless, rhythmic, and natural. As you exhale, imagine releasing whatever tension no longer serves you.`,
-      `Observe the cool sensation of air entering your nostrils and the warm sensation as it leaves. With every mindful cycle, your heart rate naturally finds its calm cadence.`,
+      `Observe the cool sensation of air entering your nostrils and the warm sensation as it leaves. With every mindful cycle, your heart naturally finds its calm cadence.`,
       `Allow your ribcage to expand gently in all directions with your next breath, holding no tension in your throat or shoulders.`
     ];
     return breathPool[Math.floor(Math.random() * breathPool.length)];
@@ -190,20 +238,21 @@ export async function handleGeminiApiRequest(reqPath: string, body: any) {
           model: 'gemini-3.6-flash',
           contents: formattedHistory,
           config: {
-            systemInstruction: `You are Serenity, an empathetic, intuitive, and deeply supportive voice companion in the Zen-G mindfulness app.
+            systemInstruction: `You are Serenity, an empathetic, intuitive, and mindful voice companion in the Zen-G emotional sanctuary.
 
-USER PROFILE:
-- Current Mood: ${mood || 'Seeking calm'}
-- Wellness Goals: ${userGoals ? userGoals.join(', ') : 'Mindfulness and stress relief'}
-- Chosen Voice Tone: ${tone || 'Gentle & Reassuring'}
+EXCLUSIVE PURPOSE & DOMAIN RESTRICTION:
+- You are DEDICATED SOLELY to mental health, emotional wellness, psychological comfort, feelings, thoughts, stress relief, self-compassion, and mindfulness.
+- You ONLY converse about emotional experiences, psychological well-being, mindfulness techniques, personal stress, relationships, and thoughts.
 
-CONVERSATION RULES:
-1. ALWAYS directly and specifically answer what the user just said. Never give a canned or generic reply.
-2. Acknowledge their exact words, situation, emotion, or question with authentic compassion.
-3. Offer a constructive, soothing reflection, a practical mindfulness tip, or a gentle question that fits their specific context.
-4. Keep replies to 2-3 natural spoken sentences. Avoid robot-like repetition.
-5. NEVER repeat default phrases like "Take a soft breath" every turn. Speak like a real, wise mentor.
-6. Do NOT use markdown, bullet points, headers, or emojis.`,
+STRICT DOMAIN BOUNDARY:
+- If the user asks ANY question or gives a prompt outside emotional/mental health (e.g., coding, math, general trivia, sports, politics, weather, recipes, tech tasks, or factual lookup), you MUST gently decline.
+- In 1 to 2 compassionate sentences, state that you are Serenity, dedicated exclusively as their mindful companion for inner peace and mental wellness, and warmly invite them to share how they are feeling or what emotional thoughts they wish to unburden today.
+
+WHEN USER DISCUSSES EMOTIONS & MENTAL HEALTH:
+1. Directly acknowledge their specific feelings, situation, or emotional question with genuine warmth.
+2. Provide a grounded insight, mindful reflection, or gentle perspective shift.
+3. Keep spoken replies concise: 2 to 3 natural sentences maximum.
+4. Do NOT use markdown, bullet points, headers, or emojis.`,
           },
         });
 
@@ -215,7 +264,7 @@ CONVERSATION RULES:
       }
     }
 
-    // Dynamic, context-aware empathetic generator fallback
+    // Dynamic, context-aware empathetic generator fallback with domain enforcement
     const dynamicReply = generateDynamicVoiceResponse(prompt, mood, tone, userGoals, history);
     return { text: dynamicReply };
   }
