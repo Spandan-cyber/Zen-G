@@ -164,6 +164,136 @@ export const FindYourCenterView: React.FC<FindYourCenterViewProps> = ({
     }
   };
 
+  // Client-side intelligent empathetic conversational generator for dynamic responses
+  const getClientEmpatheticResponse = (
+    text: string,
+    mood?: string,
+    tone?: string,
+    goals?: string[],
+    history?: VoiceMessage[]
+  ): string => {
+    const raw = (text || '').toLowerCase().trim();
+    const historyCount = (history || []).length;
+
+    // Detect specific intents and emotions
+    const isQuestion = raw.includes('?') || raw.startsWith('how') || raw.startsWith('why') || raw.startsWith('what') || raw.startsWith('can you') || raw.startsWith('tell me');
+    const isWork = raw.includes('work') || raw.includes('job') || raw.includes('boss') || raw.includes('deadline') || raw.includes('study') || raw.includes('exam') || raw.includes('career') || raw.includes('project');
+    const isSleep = raw.includes('sleep') || raw.includes('tired') || raw.includes('insomnia') || raw.includes('awake') || raw.includes('night') || raw.includes('bed') || raw.includes('exhaust');
+    const isAnxiety = raw.includes('anxious') || raw.includes('anxiety') || raw.includes('panic') || raw.includes('fear') || raw.includes('worry') || raw.includes('nervous') || raw.includes('overthink') || raw.includes('racing');
+    const isOverwhelm = raw.includes('overwhelm') || raw.includes('too much') || raw.includes('burnout') || raw.includes('stress') || raw.includes('heavy') || raw.includes('pressure');
+    const isRelationship = raw.includes('friend') || raw.includes('partner') || raw.includes('family') || raw.includes('parent') || raw.includes('lonely') || raw.includes('alone') || raw.includes('argument') || raw.includes('love');
+    const isPhysical = raw.includes('headache') || raw.includes('chest') || raw.includes('stomach') || raw.includes('tense') || raw.includes('pain') || raw.includes('muscle') || raw.includes('tight') || raw.includes('heart');
+    const isGratitude = raw.includes('happy') || raw.includes('grateful') || raw.includes('good') || raw.includes('thank') || raw.includes('better') || raw.includes('peace') || raw.includes('calm') || raw.includes('joy');
+    const isSelfDoubt = raw.includes('fail') || raw.includes('not good enough') || raw.includes('imposter') || raw.includes('mistake') || raw.includes('guilt') || raw.includes('worthless');
+
+    if (isWork) {
+      const options = [
+        `Work demands often blur the line between what you do and who you are. When deadlines press in, ask yourself what truly needs attention in the next fifteen minutes. You are allowed to take this pause right now.`,
+        `I hear the heavy weight of work pressures in what you shared. Remember that your productivity does not determine your human worth. What is one small demand you can set down until tomorrow?`,
+        `When tasks pile up, single-tasking is your most powerful boundary. Give your mind credit for all it has managed today, and let this moment belong entirely to your recovery.`
+      ];
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    if (isSleep) {
+      const options = [
+        `When your mind refuses to settle at night, it is often trying to resolve things that only daylight can fix. Place a hand over your chest, feel its steady cadence, and give yourself permission to unhook from tonight's puzzle.`,
+        `Rest is not an all-or-nothing achievement; even resting quietly with relaxed shoulders nourishes your body. Let the quiet darkness hold you without expecting yourself to perform.`,
+        `Try visualizing placing every pending thought into a small wooden box outside your door. It will all keep until morning, but this quiet space belongs solely to your peace.`
+      ];
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    if (isAnxiety || isOverwhelm) {
+      const options = [
+        `Anxiety often pulls us into a future that hasn't arrived yet. Look around you and notice three tangible objects in your room; their stillness is proof that in this exact second, you are safe.`,
+        `When overwhelm strikes, your nervous system is simply trying to protect you. Thank your mind for looking out for you, and gently remind it that you only need to navigate one single moment at a time.`,
+        `Your feelings are completely valid, and having an anxious wave does not mean you are losing ground. Place both feet flat on the floor, feel the solid earth supporting you, and allow the urgency to soften.`,
+        `It feels like a storm inside right now, but storms always pass when given space. You don't have to figure everything out today; just staying right here with your natural rhythm is more than enough.`
+      ];
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    if (isRelationship) {
+      const options = [
+        `Navigating our connections with others brings some of life's deepest joys and deepest friction. Remember that you can only control your own tenderness and boundaries, not how others respond.`,
+        `Feeling disconnected or misunderstood leaves a tender ache. Give yourself the same patience and gentle listening you would offer a dearest friend right now.`,
+        `Human connections naturally move in waves of closeness and distance. How can you extend a little warmth to yourself in this present moment?`
+      ];
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    if (isPhysical) {
+      const options = [
+        `Our bodies often store the emotional tension that our thoughts haven't had time to process. Notice where you might be bracing—your jaw, brow, or shoulders—and invite those muscles to unclench.`,
+        `Physical tightness is a gentle signal from your body asking for kindness. Rest your hands open in your lap and feel the tension melting downward into the ground.`
+      ];
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    if (isSelfDoubt) {
+      const options = [
+        `That harsh inner critic can be so loud, but its volume does not make its words true. You are allowed to be a work in progress and still be completely worthy of peace and respect.`,
+        `Mistakes and uncertainty are the natural soil where wisdom grows, not proof of failure. What would you say to someone you cherish who was facing this same doubt?`,
+        `You do not need to be flawless to deserve rest and calm. Give yourself permission to be beautifully human today.`
+      ];
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    if (isGratitude) {
+      const options = [
+        `What a wonderful feeling to savor. When peace or gratitude arrives, pause for just three seconds to anchor how good it feels in your body so your memory holds onto it.`,
+        `I am glad to share in this uplifting moment with you. Cultivating appreciation for the simple things turns ordinary moments into quiet sanctuaries. What made you notice this feeling today?`,
+        `Let this warmth fill your awareness. Carrying this calm forward will ripple into everything you do next.`
+      ];
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    if (isQuestion) {
+      const options = [
+        `That is an important question to explore. Often clarity unfolds not from analyzing harder, but from creating quiet space where your intuition can speak without rush. What does your heart lean toward when things get quiet?`,
+        `When we seek direction, slowing down our tempo is usually the most fruitful first step. If you look at this through the lens of compassion rather than pressure, what becomes clearer?`,
+        `I hear you seeking a way forward. Start by simplifying: what is the smallest, kindest choice you can make for yourself in the next hour?`
+      ];
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    if (tone === 'Deep Grounding') {
+      const options = [
+        `Feel the steady pull of gravity holding you securely right where you sit. The world outside may be rushing, but here you are rooted, present, and undisturbed.`,
+        `Notice the contact points between your body and the surface beneath you. Let that solid foundation remind you that you are anchored and supported through whatever today brings.`
+      ];
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    if (tone === 'Uplifting') {
+      const options = [
+        `There is a quiet resilience within you that has carried you through every difficult day before this one. Trust that strength, even if you feel weary right now.`,
+        `Every gentle moment you give yourself creates space for new energy and clarity to bloom. You are taking meaningful care of your mind today.`
+      ];
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    if (tone === 'Breath Guide') {
+      const options = [
+        `Let your breath move like ocean tides—effortless, rhythmic, and natural. With each exhale, imagine releasing whatever thoughts no longer serve you.`,
+        `Observe the cool sensation of air entering and the warmth as it leaves. With every mindful cycle, your heart naturally finds its calm cadence.`
+      ];
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    // Varied, thoughtful conversational responses
+    const generalOptions = [
+      `I hear you clearly, and I am glad you shared that with me. It takes real self-awareness to pause and listen to your inner world. How does it feel to put that into words?`,
+      `Thank you for sharing what is on your mind. Sometimes simply naming our experience takes away its sharp edges. What would feel most comforting for you right now?`,
+      `I am listening with an open heart. Whatever you are moving through today, you don't have to rush through it alone. Take all the space you need here in our sanctuary.`,
+      `Your thoughts and feelings deserve this quiet space to be heard without judgment. Allow yourself to rest in this pause for just a little longer.`,
+      `It is so easy to overlook how much energy daily life demands from us. Acknowledging where you are right now is the first step toward genuine balance.`
+    ];
+
+    return generalOptions[(historyCount + Math.floor(Math.random() * generalOptions.length)) % generalOptions.length];
+  };
+
   // Scroll chat to bottom
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -191,14 +321,16 @@ export const FindYourCenterView: React.FC<FindYourCenterViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: msgText,
-          history: voiceMessages.map((m) => ({ role: m.sender, content: m.text })),
+          history: voiceMessages.map((m) => ({ role: m.sender === 'ai' ? 'model' : 'user', sender: m.sender, content: m.text, text: m.text })),
           userGoals: userPrefs.goals,
           mood: userPrefs.currentMood,
           tone: voiceTone,
         }),
       });
       const data = await res.json();
-      const aiReply = data.text || 'I am here with you. Take a soft breath.';
+      const aiReply = data.text && data.text.trim().length > 0 && !data.error
+        ? data.text.trim()
+        : getClientEmpatheticResponse(msgText, userPrefs.currentMood, voiceTone, userPrefs.goals, voiceMessages);
 
       const aiMsg: VoiceMessage = {
         id: (Date.now() + 1).toString(),
@@ -210,13 +342,15 @@ export const FindYourCenterView: React.FC<FindYourCenterViewProps> = ({
       setVoiceMessages((prev) => [...prev, aiMsg]);
       speakText(aiReply);
     } catch (err) {
+      const aiReply = getClientEmpatheticResponse(msgText, userPrefs.currentMood, voiceTone, userPrefs.goals, voiceMessages);
       const fallbackMsg: VoiceMessage = {
         id: (Date.now() + 1).toString(),
         sender: 'ai',
-        text: 'I hear you. Let us take a slow breath together and rest your thoughts.',
+        text: aiReply,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setVoiceMessages((prev) => [...prev, fallbackMsg]);
+      speakText(aiReply);
     } finally {
       setIsAiThinking(false);
     }
@@ -437,8 +571,10 @@ export const FindYourCenterView: React.FC<FindYourCenterViewProps> = ({
         }),
       });
       const data = await res.json();
-      const transcript = data.userTranscript || 'Voice audio recorded';
-      const aiReply = data.aiReply || "I am here with you. Take a soft breath.";
+      const transcript = data.userTranscript || 'Spoken voice message';
+      const aiReply = data.aiReply && data.aiReply.trim().length > 0 && !data.error
+        ? data.aiReply.trim()
+        : getClientEmpatheticResponse(transcript, userPrefs.currentMood, voiceTone, userPrefs.goals, voiceMessages);
 
       const userMsg: VoiceMessage = {
         id: Date.now().toString(),
@@ -457,13 +593,15 @@ export const FindYourCenterView: React.FC<FindYourCenterViewProps> = ({
       setVoiceMessages((prev) => [...prev, userMsg, aiMsg]);
       speakText(aiReply);
     } catch (e) {
+      const aiReply = getClientEmpatheticResponse('Voice sharing', userPrefs.currentMood, voiceTone, userPrefs.goals, voiceMessages);
       const fallbackMsg: VoiceMessage = {
         id: (Date.now() + 1).toString(),
         sender: 'ai',
-        text: 'I felt your presence. Let us take a gentle breath together.',
+        text: aiReply,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setVoiceMessages((prev) => [...prev, fallbackMsg]);
+      speakText(aiReply);
     } finally {
       setIsAiThinking(false);
     }
